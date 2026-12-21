@@ -1,21 +1,35 @@
+
 import mongoose from 'mongoose';
 
 /**
- * Mongoose ORM Database Connection Config
+ * Mongoose Database Connection Configuration
  */
 const connectDB = async () => {
-  if (!process.env.MONGO_URI) {
-    console.log('MongoDB MONGO_URI is not set. Database persistence is disabled.');
-    return;
-  }
-
   try {
+    // Check MongoDB URI
+    if (!process.env.MONGO_URI) {
+      throw new Error(
+        'MONGO_URI is missing. Please configure it in Render Environment Variables.'
+      );
+    }
+
+    // Connect to MongoDB Atlas
     const conn = await mongoose.connect(process.env.MONGO_URI, {
-      dbName: process.env.MONGO_DATABASE || 'resumely'
+      dbName: process.env.MONGO_DATABASE || 'resumely',
+      serverSelectionTimeoutMS: 15000
     });
-    console.log(`MongoDB connected: ${conn.connection.host}`);
+
+    console.log(
+      `MongoDB connected successfully: ${conn.connection.host}`
+    );
+
+    return conn;
+
   } catch (error) {
-    console.error(`Error connecting to database: ${error.message}`);
+    console.error('MongoDB connection failed:', error.message);
+
+    // Important: propagate error to index.js
+    throw error;
   }
 };
 
