@@ -1,3 +1,4 @@
+
 import express from 'express';
 import dotenv from 'dotenv';
 import cors from 'cors';
@@ -9,46 +10,108 @@ import { errorHandlerMiddleware } from './middlewares/error.middlewares.js';
 import apiRoutes from './routes/index.js';
 
 dotenv.config();
-connectDB();
-validateEnvironment();
 
 const app = express();
-app.set('trust proxy', 1);
 const PORT = process.env.PORT || 4000;
 
-app.disable('x-powered-by');
-app.use(securityHeaders);
+// ==========================================
+// 1. SECURITY CONFIGURATION
+// ==========================================
 
-// CORS configuration for local and configured client origins
-const allowedOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:3000,http://127.0.0.1:3000')
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+
+// ==========================================
+// 2. CORS CONFIGURATION
+// ==========================================
+
+const allowedOrigins = (
+  process.env.CLIENT_ORIGIN ||
+  'http://localhost:3000,http://127.0.0.1:3000'
+)
   .split(',')
-  .map(o => o.trim())
+  .map(origin => origin.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
-app.use(cors({
+const corsOptions = {
   origin: (origin, callback) => {
-    if (!origin) return callback(null, true);
-    if (allowedOrigins.includes(origin)) return callback(null, true);
-    if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+
+    // Allow requests without origin (Postman, server-to-server)
+    if (!origin) {
       return callback(null, true);
     }
-    return callback(new Error(`CORS blocked for origin: ${origin}`));
-  },
-  credentials: true
-}));
 
-app.use('/api', apiLimiter);
+    const normalizedOrigin = origin.replace(/\/+$/, '');
+
+    // Check allowed frontend origins
+    if (allowedOrigins.includes(normalizedOrigin)) {
+      return callback(null, true);
+    }
+
+    // Allow local development
+    if (
+      /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalizedOrigin)
+    ) {
+      return callback(null, true);
+    }
+
+    console.error('CORS blocked origin:', origin);
+
+    return callback(
+      new Error(`CORS blocked for origin: ${origin}`)
+    );
+  },
+
+  credentials: true,
+
+  methods: [
+    'GET',
+    'POST',
+    'PUT',
+    'PATCH',
+    'DELETE',
+    'OPTIONS'
+  ],
+
+  allowedHeaders: [
+    'Content-Type',
+    'Authorization'
+  ]
+};
+
+// CORS must execute before routes and other middleware
+app.use(cors(corsOptions));
+
+// ==========================================
+// 3. SECURITY MIDDLEWARE
+// ==========================================
+
+app.use(securityHeaders);
+
+// ==========================================
+// 4. BODY PARSER AND RATE LIMITER
+// ==========================================
+
 app.use(express.json({ limit: '2mb' }));
 
-// Mount central API router
+app.use('/api', apiLimiter);
+
+// ==========================================
+// 5. API ROUTES
+// ==========================================
+
 app.use('/api', apiRoutes);
 
-// Base health check endpoint
+// ==========================================
+// 6. HEALTH CHECK
+// ==========================================
+
 app.get('/', (req, res) => {
-  res.json({
+  res.status(200).json({
     status: 'ok',
     service: 'Resumely ATS Enterprise REST API',
     version: '1.0.0',
+    message: 'Backend is running successfully',
     endpoints: {
       auth: '/api/auth',
       analyses: '/api/analyses',
@@ -57,14 +120,58 @@ app.get('/', (req, res) => {
   });
 });
 
-// 404 Fallback Router Handler
-app.use('*', (req, res) => {
-  res.status(404).json({ error: `API route ${req.originalUrl} not found.` });
+// ==========================================
+// 7. 404 HANDLER
+// ==========================================
+
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    error: `API route ${req.originalUrl} not found.`
+  });
 });
 
-// Centralized Error Handling Middleware
+// ==========================================
+// 8. CENTRALIZED ERROR HANDLER
+// ==========================================
+
 app.use(errorHandlerMiddleware);
 
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Resumely server running on port ${PORT}`);
-});
+// ==========================================
+// 9. START SERVER
+// ==========================================
+
+const startServer = async () => {
+  try {
+    console.log('Validating environment...');
+
+    validateEnvironment();
+
+    console.log('Connecting to MongoDB...');
+
+    await connectDB();
+
+    console.log('MongoDB connection successful');
+
+    const server = app.listen(PORT, '0.0.0.0', () => {
+      console.log(
+        `Resumely server running on port ${PORT}`
+      );
+    });
+
+    server.on('error', (error) => {
+      console.error('HTTP server error:', error.message);
+      process.exit(1);
+    });
+
+  } catch (error) {
+    console.error(
+      'Application startup failed:',
+      error.message
+    );
+
+    process.exit(1);
+  }
+};
+
+startServer();
