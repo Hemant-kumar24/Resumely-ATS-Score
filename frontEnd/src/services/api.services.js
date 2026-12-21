@@ -1,6 +1,10 @@
-const API_BASE = (typeof window !== 'undefined' && window.location.port === '3000')
-  ? `${window.location.protocol}//${window.location.hostname}:8080`
-  : '';
+
+const API_BASE =
+  window.location.hostname === 'localhost' ||
+  window.location.hostname === '127.0.0.1'
+    ? 'http://localhost:8080'
+    : 'https://resumely-ats-score.onrender.com/';
+
 
 async function request(path, options = {}) {
   const url = path.startsWith('http') ? path : `${API_BASE}${path}`;
